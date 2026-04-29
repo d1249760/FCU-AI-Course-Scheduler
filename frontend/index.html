@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 智慧選課系統 - 一體化工作區</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f8fafc; }
+        
+        /* 自定義捲軸 */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* 課表 Grid 系統 */
+        .timetable-grid {
+            display: grid;
+            grid-template-columns: 60px repeat(5, minmax(0, 1fr));
+            grid-template-rows: 40px repeat(14, minmax(50px, 1fr));
+            gap: 1px;
+            background-color: #e2e8f0;
+            border: 1px solid #e2e8f0;
+        }
+        
+        .grid-cell { background-color: white; padding: 2px; position: relative; }
+        
+        .grid-header {
+            background-color: #f8fafc; font-weight: 600; color: #475569;
+            display: flex; align-items: center; justify-content: center; font-size: 0.875rem;
+        }
+
+        .time-label {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            font-size: 0.7rem; color: #64748b; background-color: #f8fafc;
+        }
+
+        .course-block {
+            position: absolute; border-radius: 4px; padding: 4px; font-size: 0.75rem;
+            color: white; display: flex; flex-direction: column;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1); transition: all 0.2s; cursor: pointer;
+            overflow: hidden; z-index: 10;
+        }
+        .course-block:hover { z-index: 30 !important; filter: brightness(1.1); box-shadow: 0 4px 6px rgba(0,0,0,0.2); }
+
+        .bg-required { background-color: #3b82f6; } 
+        .bg-elective { background-color: #10b981; } 
+        .bg-conflict-1 { background-color: #f43f5e; opacity: 0.9; } 
+        .bg-conflict-2 { background-color: #f59e0b; opacity: 0.9; } 
+        .bg-conflict-3 { background-color: #8b5cf6; opacity: 0.9; } 
+    </style>
+</head>
+<body class="flex h-screen overflow-hidden text-slate-800">
+
+    <!-- 側邊導航 -->
+    <aside class="w-20 lg:w-64 bg-slate-900 text-white flex flex-col transition-all duration-300 z-40 shrink-0">
+        <div class="h-16 flex items-center justify-center lg:justify-start lg:px-6 border-b border-slate-800">
+            <i data-lucide="brain-circuit" class="text-blue-400 w-8 h-8"></i>
+            <span class="hidden lg:block ml-3 font-bold text-lg">AI 選課系統</span>
+        </div>
+        <nav class="flex-1 py-4 space-y-2 px-3">
+            <button class="w-full flex items-center justify-center lg:justify-start gap-3 p-3 rounded-lg bg-blue-600 shadow-lg">
+                <i data-lucide="library"></i>
+                <span class="hidden lg:block font-medium">檢索與選課</span>
+            </button>
+            <button class="w-full flex items-center justify-center lg:justify-start gap-3 p-3 rounded-lg hover:bg-slate-800 text-slate-300 transition">
+                <i data-lucide="bot"></i>
+                <span class="hidden lg:block font-medium">AI 智能排課</span>
+            </button>
+        </nav>
+        
+        <!-- 左下角個人資訊區塊 -->
+        <div class="mt-auto p-4 border-t border-slate-800">
+            <button onclick="openLoginModal()" id="user-profile-btn" class="flex items-center gap-3 w-full hover:bg-slate-800 p-2 rounded-lg transition text-left">
+                <div class="w-10 h-10 rounded-full bg-slate-600 flex items-center justify-center text-sm font-bold shrink-0" id="user-avatar">
+                    訪
+                </div>
+                <div class="hidden lg:block overflow-hidden">
+                    <div class="text-sm font-bold truncate" id="user-name">訪客</div>
+                    <div class="text-xs text-slate-400 truncate" id="user-dept">點擊登入</div>
+                </div>
+            </button>
+        </div>
+    </aside>
+
+    <!-- 主要內容區 -->
+    <main class="flex-1 flex flex-col min-w-0 relative">
+        <!-- 頂部資訊列 -->
+        <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 shrink-0 z-30">
+            <div class="flex items-center gap-4">
+                <h1 class="text-xl font-bold text-slate-800">114學年度 下學期</h1>
+                <span class="px-2 py-1 bg-slate-100 text-slate-600 rounded text-sm font-medium" id="header-dept">訪客瀏覽</span>
+            </div>
+            <div class="flex items-center gap-6">
+                <div class="flex flex-col items-end">
+                    <span class="text-xs text-slate-500">已選學分 / 上限</span>
+                    <div class="font-bold text-blue-600"><span id="total-credits" class="text-xl">0</span> / 25</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 一體化工作區 (Split-pane) -->
+        <div class="flex-1 flex overflow-hidden bg-slate-50">
+            
+            <!-- 左欄：課程檢索系統 -->
+            <section class="w-1/2 flex flex-col border-r border-slate-200 bg-white">
+                <!-- 搜尋過濾器 (已精簡) -->
+                <div class="p-4 border-b border-slate-200 bg-slate-50 space-y-3 shrink-0">
+                    <div class="flex gap-2">
+                        <select class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                            <option>資訊工程學系</option>
+                            <option>通識教育中心</option>
+                        </select>
+                        <select class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                            <option>必修 / 選修 (全部)</option>
+                            <option>必修</option>
+                            <option>選修</option>
+                        </select>
+                    </div>
+                    <div class="relative">
+                        <i data-lucide="search" class="absolute left-3 top-2.5 text-slate-400 w-4 h-4"></i>
+                        <input type="text" placeholder="輸入科目名稱、代碼、老師姓名或節次..." class="w-full border border-slate-300 rounded-lg pl-9 pr-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                    </div>
+                </div>
+
+                <!-- 搜尋結果列表 -->
+                <div class="flex-1 overflow-y-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-xs text-slate-500 uppercase bg-slate-50 sticky top-0 z-10 shadow-sm">
+                            <tr>
+                                <th class="px-3 py-3 w-20 text-center">操作</th>
+                                <th class="px-3 py-3">選課代碼 / 科目名稱</th>
+                                <th class="px-2 py-3 w-12 text-center">學分</th>
+                                <th class="px-2 py-3 w-16 text-center">必/選修</th>
+                                <th class="px-3 py-3">時間 / 地點</th>
+                                <th class="px-3 py-3">教師</th>
+                            </tr>
+                        </thead>
+                        <tbody id="course-list-body" class="divide-y divide-slate-100">
+                            <!-- JS 動態生成 -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 右欄：圖形化課表 -->
+            <section class="w-1/2 flex flex-col bg-slate-100 p-4 overflow-y-auto relative">
+                <div class="flex justify-between items-center mb-4 shrink-0">
+                    <h2 class="text-lg font-bold flex items-center gap-2">
+                        <i data-lucide="calendar-days" class="text-blue-600 w-5 h-5"></i>
+                        我的預選課表
+                    </h2>
+                    <div class="flex items-center gap-3">
+                        <span class="text-xs text-slate-500 flex items-center gap-1">
+                            <div class="w-3 h-3 rounded bg-rose-400"></div> 衝堂注意
+                        </span>
+                        <button class="bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-lg text-sm hover:bg-slate-50 transition shadow-sm">
+                            匯出圖片
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 課表本體 -->
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden shrink-0">
+                    <div class="timetable-grid" id="timetable-grid">
+                        <div class="grid-header border-b border-r border-slate-200">節次</div>
+                        <div class="grid-header border-b border-r border-slate-200">星期一</div>
+                        <div class="grid-header border-b border-r border-slate-200">星期二</div>
+                        <div class="grid-header border-b border-r border-slate-200">星期三</div>
+                        <div class="grid-header border-b border-r border-slate-200">星期四</div>
+                        <div class="grid-header border-b border-slate-200">星期五</div>
+                        <!-- 1-14節 格子 (由 JS 生成) -->
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- 全局浮動的 AI 助理按鈕 (Fixed Positioning) -->
+        <button class="fixed bottom-8 right-8 bg-blue-600 text-white w-14 h-14 rounded-full shadow-2xl hover:scale-110 transition-transform flex items-center justify-center z-50">
+            <i data-lucide="sparkles" class="w-6 h-6"></i>
+        </button>
+
+    </main>
+
+    <!-- 登入 Modal 背景與容器 -->
+    <div id="login-modal" class="fixed inset-0 bg-black/60 z-[100] hidden flex items-center justify-center backdrop-blur-sm transition-opacity">
+        <!-- Modal 內容 -->
+        <div class="bg-white rounded-lg shadow-2xl w-96 overflow-hidden transform transition-transform scale-95" id="login-modal-content">
+            <div class="bg-[#0b5c92] text-white px-6 py-4 flex items-center justify-between">
+                <span class="text-lg font-bold">逢甲大學 NID 登入</span>
+                <button onclick="closeLoginModal()" class="text-white hover:text-gray-200">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-8 space-y-5">
+                <div>
+                    <label class="block text-sm text-[#0b5c92] font-bold mb-1">帳號 *</label>
+                    <input type="text" id="login-account" class="w-full border-b border-slate-300 focus:border-[#0b5c92] outline-none py-1 transition-colors" placeholder="請輸入學號 (如: D1249760)" value="D1249760">
+                </div>
+                <div>
+                    <label class="block text-sm text-[#0b5c92] font-bold mb-1">密碼 *</label>
+                    <input type="password" id="login-password" class="w-full border-b border-slate-300 focus:border-[#0b5c92] outline-none py-1 transition-colors" placeholder="請輸入密碼" value="12345678">
+                </div>
+                <div class="flex justify-between items-center mt-8 pt-4">
+                    <span class="text-xs text-slate-400">NID authentication now</span>
+                    <div class="flex gap-4">
+                        <button onclick="closeLoginModal()" class="text-slate-500 hover:text-slate-700 font-medium px-4 py-2">取消</button>
+                        <button onclick="handleLogin()" class="bg-[#0b5c92] text-white font-bold px-6 py-2 rounded shadow hover:bg-blue-800 transition">登入</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        // --- 0. 狀態管理 (State) ---
+        let isLoggedIn = false;
+        let currentUser = {
+            id: 'D1249760',
+            name: '王鈺翔',
+            dept: '資訊三乙'
+        };
+
+        // --- 1. 定義系統資料模型 ---
+        const syllabusBaseUrl = "https://ilearntools.fcu.edu.tw/W320104/W320104_SyllabusFullVer.aspx?token=demo";
+        const fcuCourses = [
+            { code: '1245', name: '微積分(二)', credits: 3, type: '必修', teacher: '林維鈞', location: '理409', schedule: [{ day: 1, start: 6, end: 7 }, { day: 4, start: 8, end: 8 }], timeStr: '(一)06-07, (四)08', syllabusUrl: syllabusBaseUrl },
+            { code: '1246', name: '線性代數', credits: 3, type: '必修', teacher: '洪維志', location: '資電104', schedule: [{ day: 5, start: 2, end: 4 }], timeStr: '(五)02-04', syllabusUrl: syllabusBaseUrl },
+            { code: '1247', name: '邏輯設計', credits: 3, type: '必修', teacher: '陳德生', location: '資電504/502', schedule: [{ day: 2, start: 8, end: 9 }, { day: 5, start: 6, end: 6 }], timeStr: '(二)08-09, (五)06', syllabusUrl: syllabusBaseUrl },
+            { code: '1299', name: '專題研究(一)', credits: 2, type: '必修', teacher: '陳青文', location: '資電504', schedule: [{ day: 2, start: 5, end: 5 }, { day: 3, start: 5, end: 5 }], timeStr: '(二)05, (三)05', syllabusUrl: syllabusBaseUrl },
+            { code: '1297', name: '計算機結構學', credits: 3, type: '必修', teacher: '陳青文', location: '資電504', schedule: [{ day: 2, start: 7, end: 7 }, { day: 4, start: 5, end: 5 }, { day: 5, start: 6, end: 7 }], timeStr: '(二)07, (四)05, (五)06-07', syllabusUrl: syllabusBaseUrl },
+            { code: '1298', name: '計算機演算法', credits: 3, type: '必修', teacher: '黃秀芬', location: '資電403', schedule: [{ day: 2, start: 8, end: 9 }, { day: 3, start: 7, end: 7 }], timeStr: '(二)08-09, (三)07', syllabusUrl: syllabusBaseUrl },
+            { code: '1318', name: '資訊實務案例探討', credits: 2, type: '選修', teacher: '吳上玄', location: '資電306', schedule: [{ day: 3, start: 11, end: 12 }], timeStr: '(三)11-12', syllabusUrl: syllabusBaseUrl },
+            { code: '1285', name: '系統分析與設計', credits: 3, type: '選修', teacher: '曾昭文', location: '資電118', schedule: [{ day: 4, start: 11, end: 13 }], timeStr: '(四)11-13', syllabusUrl: syllabusBaseUrl },
+            { code: '3022', name: '數位歷史專題製作', credits: 2, type: '選修', teacher: '張志強', location: '人708', schedule: [{ day: 2, start: 8, end: 9 }], timeStr: '(二)08-09', syllabusUrl: syllabusBaseUrl }
+        ];
+
+        const timeSlots = [
+            { section: 1, time: '08:10\n09:00' }, { section: 2, time: '09:10\n10:00' },
+            { section: 3, time: '10:10\n11:00' }, { section: 4, time: '11:10\n12:00' },
+            { section: 5, time: '12:10\n13:00' }, { section: 6, time: '13:10\n14:00' },
+            { section: 7, time: '14:10\n15:00' }, { section: 8, time: '15:10\n16:00' },
+            { section: 9, time: '16:10\n17:00' }, { section: 10, time: '17:10\n18:00' },
+            { section: 11, time: '18:30\n19:20' }, { section: 12, time: '19:25\n20:15' },
+            { section: 13, time: '20:25\n21:15' }, { section: 14, time: '21:20\n22:10' }
+        ];
+
+        let selectedCoursesMap = new Map();
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initTimetableGrid();
+            renderCourseList();
+        });
+
+        // --- 登入 Modal 控制邏輯 ---
+        function openLoginModal() {
+            if (isLoggedIn) {
+                // 若已登入，可設計成登出邏輯，這邊為了展示先詢問
+                if(confirm("確定要登出嗎？")) {
+                    isLoggedIn = false;
+                    updateProfileUI();
+                }
+                return;
+            }
+            const modal = document.getElementById('login-modal');
+            const content = document.getElementById('login-modal-content');
+            modal.classList.remove('hidden');
+            // 小動畫效果
+            setTimeout(() => {
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeLoginModal() {
+            const modal = document.getElementById('login-modal');
+            const content = document.getElementById('login-modal-content');
+            content.classList.remove('scale-100');
+            content.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 200);
+        }
+
+        function handleLogin() {
+            // 實務上這裡會呼叫後端 API 驗證帳密
+            const account = document.getElementById('login-account').value;
+            if(account.trim() !== '') {
+                isLoggedIn = true;
+                // 假設登入成功，根據帳號獲取資料 (這裡用 currentUser 模擬)
+                updateProfileUI();
+                closeLoginModal();
+                alert(`登入成功！歡迎回來，${currentUser.name}。`);
+            }
+        }
+
+        function updateProfileUI() {
+            const avatar = document.getElementById('user-avatar');
+            const name = document.getElementById('user-name');
+            const dept = document.getElementById('user-dept');
+            const headerDept = document.getElementById('header-dept');
+
+            if (isLoggedIn) {
+                avatar.innerText = currentUser.name.charAt(0);
+                avatar.classList.replace('bg-slate-600', 'bg-blue-500');
+                name.innerText = currentUser.name;
+                dept.innerText = currentUser.dept;
+                headerDept.innerText = currentUser.dept;
+            } else {
+                avatar.innerText = '訪';
+                avatar.classList.replace('bg-blue-500', 'bg-slate-600');
+                name.innerText = '訪客';
+                dept.innerText = '點擊登入';
+                headerDept.innerText = '訪客瀏覽';
+            }
+        }
+
+        // --- 渲染 UI 功能 ---
+        function initTimetableGrid() {
+            const grid = document.getElementById('timetable-grid');
+            timeSlots.forEach(slot => {
+                const timeCell = document.createElement('div');
+                timeCell.className = 'time-label border-b border-r border-slate-200';
+                timeCell.innerHTML = `<span class="font-bold text-slate-700">${slot.section}</span><span class="whitespace-pre-line text-center mt-1">${slot.time}</span>`;
+                grid.appendChild(timeCell);
+
+                for (let day = 1; day <= 5; day++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'grid-cell border-b border-slate-200 border-r';
+                    cell.id = `cell-d${day}-s${slot.section}`;
+                    grid.appendChild(cell);
+                }
+            });
+        }
+
+        function renderCourseList() {
+            const tbody = document.getElementById('course-list-body');
+            tbody.innerHTML = '';
+
+            fcuCourses.forEach(course => {
+                const isSelected = selectedCoursesMap.has(course.code);
+                const btnClass = isSelected ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100' : 'bg-blue-50 text-blue-600 border-blue-200 hover:bg-blue-100';
+                const btnText = isSelected ? '退選' : '加入';
+                const btnIcon = isSelected ? 'minus' : 'plus';
+                const typeColor = course.type === '必修' ? 'text-blue-600 bg-blue-50' : 'text-emerald-600 bg-emerald-50';
+
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 transition border-b border-slate-100';
+                tr.innerHTML = `
+                    <td class="px-3 py-3 text-center">
+                        <button onclick="toggleCourse('${course.code}')" class="flex items-center justify-center w-full gap-1 px-2 py-1.5 rounded border ${btnClass} font-medium transition text-xs">
+                            <i data-lucide="${btnIcon}" class="w-3 h-3"></i> ${btnText}
+                        </button>
+                    </td>
+                    <td class="px-3 py-3">
+                        <div class="font-medium text-slate-500 mb-0.5">${course.code}</div>
+                        <a href="${course.syllabusUrl}" target="_blank" class="font-bold text-blue-600 hover:text-blue-800 hover:underline">
+                            ${course.name}
+                        </a>
+                    </td>
+                    <td class="px-2 py-3 font-medium text-slate-700 text-center">${course.credits}</td>
+                    <td class="px-2 py-3 text-center">
+                        <span class="inline-block px-2 py-0.5 rounded text-xs ${typeColor}">${course.type}</span>
+                    </td>
+                    <td class="px-3 py-3">
+                        <div class="text-xs font-medium text-slate-700">${course.timeStr}</div>
+                        <div class="text-xs text-slate-500 mt-0.5">${course.location}</div>
+                    </td>
+                    <td class="px-3 py-3">
+                        <div class="text-sm">${course.teacher}</div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+            lucide.createIcons();
+        }
+
+        // --- 核心邏輯：選課與衝堂碰撞計算 ---
+        function toggleCourse(courseCode) {
+            const course = fcuCourses.find(c => c.code === courseCode);
+            if (!course) return;
+
+            if (selectedCoursesMap.has(courseCode)) {
+                selectedCoursesMap.delete(courseCode); 
+            } else {
+                selectedCoursesMap.set(courseCode, course); 
+            }
+            updateDashboard();
+        }
+
+        function updateDashboard() {
+            let total = 0;
+            selectedCoursesMap.forEach(c => total += c.credits);
+            document.getElementById('total-credits').innerText = total;
+
+            renderCourseList();
+            renderTimetableBlocks(); 
+        }
+
+        function renderTimetableBlocks() {
+            document.querySelectorAll('.course-block').forEach(el => el.remove());
+
+            let blocksByDay = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+            
+            selectedCoursesMap.forEach(course => {
+                course.schedule.forEach(slot => {
+                    blocksByDay[slot.day].push({
+                        course: course,
+                        start: slot.start,
+                        end: slot.end,
+                        span: slot.end - slot.start + 1
+                    });
+                });
+            });
+
+            for (let day = 1; day <= 5; day++) {
+                let dailyBlocks = blocksByDay[day];
+
+                dailyBlocks.forEach(b1 => {
+                    b1.overlaps = dailyBlocks.filter(b2 => {
+                        return !(b1.end < b2.start || b1.start > b2.end);
+                    });
+                    b1.overlaps.sort((x, y) => x.course.code.localeCompare(y.course.code));
+                });
+
+                dailyBlocks.forEach(block => {
+                    const startCell = document.getElementById(`cell-d${day}-s${block.start}`);
+                    if (!startCell) return;
+
+                    const div = document.createElement('div');
+                    
+                    const overlapCount = block.overlaps.length;
+                    const blockIndex = block.overlaps.indexOf(block);
+                    const isConflict = overlapCount > 1;
+
+                    let bgClass = '';
+                    if (isConflict) {
+                        const conflictColors = ['bg-conflict-1', 'bg-conflict-2', 'bg-conflict-3'];
+                        bgClass = conflictColors[blockIndex % conflictColors.length];
+                    } else {
+                        bgClass = block.course.type === '必修' ? 'bg-required' : 'bg-elective';
+                    }
+
+                    div.className = `course-block ${bgClass}`;
+                    
+                    div.style.top = '2px';
+                    div.style.height = `calc(${block.span * 100}% + ${(block.span - 1)}px - 4px)`;
+                    
+                    div.style.width = `calc(${100 / overlapCount}% - 4px)`;
+                    div.style.left = `calc(${(blockIndex * 100) / overlapCount}% + 2px)`;
+
+                    div.innerHTML = `
+                        <div class="font-bold leading-tight line-clamp-2 text-white">${block.course.name}</div>
+                        <div class="mt-auto text-[10px] text-white opacity-90 truncate">${block.course.location}</div>
+                    `;
+                    
+                    div.onclick = () => {
+                        if(confirm(`確定要將「${block.course.name}」從課表中移除嗎？`)) {
+                            toggleCourse(block.course.code);
+                        }
+                    };
+
+                    startCell.appendChild(div);
+                });
+            }
+        }
+    </script>
+</body>
+</html>
